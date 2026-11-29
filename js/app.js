@@ -3032,10 +3032,11 @@ async function enterDrop(net, id, note) {
     h('div', { class: 'gtitle' }, g.name || t('dropTitle')),
     h('div', { class: 'gfrom' }, t('dropSub')),
     dropWhat(g.contents) ? h('div', { class: 'ginside' }, t('giftInside') + ': ' + dropWhat(g.contents)) : null,
-    h('div', { class: 'gmeta' },
-      row(t('dropLeft'), left + ' / ' + total, left ? 'yel' : 'bad'),
-      dropBar(total ? Math.round(100 * left / total) : 0),
-      g.exp_ledger ? row(t('ledgerExp'), String(g.exp_ledger)) : null));
+    // the service may answer with status only (no counts): then show no "left / total" row and no bar
+    total || g.exp_ledger ? h('div', { class: 'gmeta' },
+      total ? row(t('dropLeft'), left + ' / ' + total, left ? 'yel' : 'bad') : null,
+      total ? dropBar(Math.round(100 * left / total)) : null,
+      g.exp_ledger ? row(t('ledgerExp'), String(g.exp_ledger)) : null) : null);
   v.append(card);
   if (note) v.append(h('div', { class: 'card warn dropnote' }, note));
   if (st !== 'live') { v.append(h('div', { class: 'card warn' }, h('b', null, tOr('drop_' + st, t('dropNotLive'))), h('p', { class: 'sm' }, tOr('drop_' + st + 'T', '')))); return; }
