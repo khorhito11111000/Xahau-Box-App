@@ -626,9 +626,3 @@ html[data-theme=light] .sfbrand .listed a:hover{color:var(--navy)}
 .dropnote{font-weight:700}
 .tswrap{margin:10px 0 12px;min-height:65px}
 
-/* xApp: long-press to save the box picture (v20261130a) */
-.dlsave{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;-webkit-touch-callout:default}
-.dlsave-box{width:100%;max-width:460px;background:#0b1a3e;border:1px solid var(--line);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.5)}
-.dlsave-note{margin:0;text-align:center}
-.dlsave-img{display:block;width:100%;height:auto;border-radius:14px;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
-html[data-theme=light] .dlsave-box{background:#fff;border-color:rgba(27,36,96,.14)}

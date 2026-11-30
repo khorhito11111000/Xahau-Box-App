@@ -451,7 +451,7 @@ const appUrl = () => C.APP_URL || (location.origin + location.pathname);
 const qrLink = q => appUrl() + '#' + q;
 
 /* ---------- screens ---------- */
-const SCREENS = ['home', 'account', 'create', 'sign', 'done', 'open', 'opened', 'sent', 'settings', 'mybx', 'keycheck', 'drop'];
+const SCREENS = ['home', 'account', 'create', 'sign', 'done', 'dl', 'open', 'opened', 'sent', 'settings', 'mybx', 'keycheck', 'drop'];
 let current = 'home', afterAccount = null;
 /* Back: the in-page "Back" button and the phone's / browser's Back do the same thing (goBack).
    History holds at most one extra entry above "#home" ({xb:1}): leaving home adds it, moving between
@@ -1720,8 +1720,8 @@ async function finishPack(only) {
   if (b.kind === 'token' && b.tx && /^[0-9A-F]{64}$/i.test(b.tx)) info.append(exTx(b.tx.toUpperCase()));
 }
 function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
-async function drawBox(link) {
-  const cv = $('boxCanvas'), ctx = cv.getContext('2d');
+async function drawBox(link, canvas) {
+  const cv = canvas || $('boxCanvas'), ctx = cv.getContext('2d');
   const bg = await loadImg('img/box.jpg?v=3'); cv.width = bg.width; cv.height = bg.height; ctx.drawImage(bg, 0, 0);
   const qr = await loadImg(await L.qrDataURL(link, { margin: 1, width: 600, errorCorrectionLevel: 'H' }));
   const ico = await loadImg('img/icon-512.png?v=3').catch(() => null);
@@ -1734,12 +1734,12 @@ async function drawBox(link) {
   ctx.fillStyle = '#101C4A'; ctx.font = 'bold 26px "DejaVu Sans",Arial,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   ctx.fillText('OPEN BOX', cx + cw / 2, cy + size + pad + 6);
 }
-function canvasBlob() {
+function canvasBlob(cv) {
   return new Promise(r => {
     try {
-      const cv = $('boxCanvas');
-      if (!cv || typeof cv.toBlob !== 'function') return r(null);
-      cv.toBlob(b => r(b || null), 'image/jpeg', 0.92);
+      const el = cv || $('boxCanvas');
+      if (!el || typeof el.toBlob !== 'function') return r(null);
+      el.toBlob(b => r(b || null), 'image/jpeg', 0.92);
     } catch { r(null); }
   });
 }
@@ -1749,36 +1749,59 @@ function saveBlobFile(b) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
-function blobDataUrl(b) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(typeof r.result === 'string' ? r.result : '');
-    r.onerror = () => rej(r.error || new Error('read'));
-    r.readAsDataURL(b);
-  });
+/* xApp cannot save a blob/data file inside Xaman's webview. Open the system browser
+   with the claim payload only in the URL hash (#dl:…); the fragment is not sent to the server.
+   The same hash on this site draws the picture locally and uses a normal <a download>. */
+function dlPicUrl(link) {
+  const s = String(link || ''), i = s.indexOf('#');
+  if (i < 0 || !s.slice(i + 1)) return '';
+  const base = appUrl();
+  return base + (base.indexOf('#') >= 0 ? '' : '#') + 'dl:' + s.slice(i + 1);
 }
-/* In a normal browser the picture is saved with <a download>. In the Xaman xApp webview
-   that (and a data: URL) is silently dropped: Android DownloadManager only accepts http(s).
-   Show the picture as a local data: image so the user can press and hold to save it. */
-function showSaveImg(dataUrl) {
-  const prev = $('dlSave'); if (prev) prev.remove();
-  const close = () => { const e = $('dlSave'); if (e) e.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = ev => { if (ev.key === 'Escape') close(); };
-  const box = h('div', { class: 'dlsave-box', onclick: e => e.stopPropagation() },
-    h('div', { class: 'mwhd' }, h('b', null, t('download')), h('button', { class: 'mwx', type: 'button', onclick: close, 'aria-label': 'close' }, '✕')),
-    h('p', { class: 'sm dlsave-note' }, t('dlHold')),
-    h('img', { class: 'dlsave-img', src: dataUrl, alt: t('download') }));
-  document.body.append(h('div', { class: 'dlsave', id: 'dlSave', role: 'dialog', 'aria-modal': 'true', onclick: close }, box));
-  document.addEventListener('keydown', onKey);
+function takeDlHash() {
+  let hs = '';
+  try { hs = decodeURIComponent((location.hash || '').slice(1)); } catch { hs = (location.hash || '').slice(1); }
+  if (!hs.startsWith('dl:')) return null;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+  return hs.slice(3);
 }
+async function enterDlPic(raw) {
+  current = 'dl';
+  for (const s of SCREENS) $('s-' + s).classList.toggle('on', s === 'dl');
+  $('backBar').classList.add('hide');
+  $('homeBtn').classList.add('hide');
+  $('sfCols').classList.add('hide');
+  if ($('donBox')) $('donBox').classList.add('hide');
+  window.scrollTo(0, 0);
+  const q = parseQr(raw);
+  if (!q || !q.raw) { toast(t('dlFail')); return; }
+  try {
+    await drawBox(qrLink(q.raw), $('dlCanvas'));
+    const b = await canvasBlob($('dlCanvas'));
+    if (b) saveBlobFile(b); else toast(t('dlFail'));
+  } catch { toast(t('dlFail')); }
+}
+$('dlPicBtn').onclick = async () => {
+  try {
+    const b = await canvasBlob($('dlCanvas'));
+    if (!b) return toast(t('dlFail'));
+    saveBlobFile(b);
+  } catch { toast(t('dlFail')); }
+};
 $('dlBtn').onclick = async () => {
   try {
-    const b = await canvasBlob();
-    if (!b) return toast(t('dlFail'));
-    if (!XAPP) { saveBlobFile(b); return; }
-    const url = await blobDataUrl(b);
-    if (!url || url.indexOf('data:image/') !== 0) return toast(t('dlFail'));
-    showSaveImg(url);
+    if (!XAPP) {
+      const b = await canvasBlob();
+      if (!b) return toast(t('dlFail'));
+      saveBlobFile(b);
+      return;
+    }
+    const url = dlPicUrl(doneLink);
+    if (!url || url.indexOf('https://') !== 0) return toast(t('dlFail'));
+    const p = xappBrowse(url);
+    if (!p) return toast(t('dlBrowserFail'));
+    const ok = await p;
+    if (!ok) toast(t('dlBrowserFail'));
   } catch { toast(t('dlFail')); }
 };
 $('shareBtn').onclick = async () => {
@@ -3136,6 +3159,8 @@ if (C.BUILDER_URL) $('goBuild').href = C.BUILDER_URL; // small footer link to th
 $('goBuild').classList.toggle('hide', !C.BUILDER_URL || XAPP);
 function handleHash() {
   startLive();
+  const dlRaw = takeDlHash();
+  if (dlRaw != null) return enterDlPic(dlRaw);
   const hs = decodeURIComponent(location.hash.slice(1));
   { const kq = kcLink(location.href); if (kq) { history.replaceState(null, '', location.pathname + '#home'); return enterKeyCheck(kq); } }
   if (hs.startsWith('tgs1:')) { history.replaceState(null, '', '#open'); return enterOpen(hs); }
@@ -3188,7 +3213,11 @@ async function donPaint() {
 }
 document.querySelectorAll('.dontab').forEach(b => b.onclick = () => { donCoin = b.dataset.c; donPaint(); });
 if ($('donCopy')) $('donCopy').onclick = () => copy(DON_ADDR);
-acctSwap(); initXaman(); mwCarriedErr(); applyLang(); applyNet(); renderAcct(); handleHash(); resumePack(); resumeClaim(); resumeMint(); resumeRemit(); resumeOpen(); setTimeout(stepPoll, 1500); egify(document.body);
+applyLang(); applyNet();
+const dlBoot = takeDlHash();
+if (dlBoot != null) enterDlPic(dlBoot);
+else { acctSwap(); initXaman(); mwCarriedErr(); renderAcct(); handleHash(); resumePack(); resumeClaim(); resumeMint(); resumeRemit(); resumeOpen(); setTimeout(stepPoll, 1500); }
+egify(document.body);
 // test hook for automated checks (read-only helpers, no secrets)
 window.__box = { hkTx, sha512Half, packTx, claimKeyTx, claimTokTx, openTx, auditTx, remitTx, parseQr, makeQr, mintTx, srcTag, SRC_TAG, gc: { encrypt: gcEncrypt, decrypt: gcDecrypt, genPw: gcGenPw, max: GC.MAX, iter: GC.ITER } };
 })();
