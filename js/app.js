@@ -8,14 +8,15 @@ const KEY = 'xbox.v1';
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 const LANGS = ['en', 'es', 'fr', 'ru', 'de', 'zh', 'ja', 'pt'];
 function browserLang() { for (const l of (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''])) { const c = String(l).slice(0, 2).toLowerCase(); if (LANGS.includes(c)) return c; } return 'en'; }
-const S = Object.assign({ net: C.DEFAULT_NETWORK, lang: browserLang(), account: null, history: [], pending: null, back: null, parked: {} }, load());
+const S = Object.assign({ net: C.DEFAULT_NETWORK, lang: browserLang(), account: null, history: [], pending: null, back: null, parked: {}, openQr: null }, load());
 if (!S.parked || typeof S.parked !== 'object') S.parked = {};
+if (typeof S.openQr !== 'string' || !S.openQr) S.openQr = null;
 // state saved by an older page version may be broken: drop it instead of crashing or showing a half step
 { const okP = p => p && typeof p === 'object' && typeof p.op === 'string' && (p.op !== 'pack' || (p.box && typeof p.box === 'object'));
   if (!okP(S.pending)) S.pending = null; for (const k of Object.keys(S.parked)) if (!okP(S.parked[k])) delete S.parked[k];
   if (!Array.isArray(S.history)) S.history = []; }
 if (!C.NETWORKS[S.net]) S.net = C.DEFAULT_NETWORK;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ net: S.net, lang: S.lang, account: S.account, history: S.history.slice(-200), pending: S.pending, back: S.back || null, parked: S.parked })); } catch {} usQueue(); };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ net: S.net, lang: S.lang, account: S.account, history: S.history.slice(-200), pending: S.pending, back: S.back || null, parked: S.parked, openQr: S.openQr || null })); } catch {} usQueue(); };
 /* xApp userstore sync state (see "Xaman xApp userstore" below). Off (ready=false) in a normal browser: usQueue does nothing there. */
 const US = { ready: false, t: null, busy: false, dirty: false, fails: 0, last: {} };
 if (!LANGS.includes(S.lang)) S.lang = 'en';
@@ -768,7 +769,7 @@ async function initXapp() {
    language/theme = this device's choice if it changed since the last sync, else the saved one.
    Goes to the userstore: language, theme, wallet addresses, box records {vc,h,net,kind,created,ktid} (public data,
    the same as on the ledger). Stays on this device only: box links / QR keys (xbox.links.v1: box private keys and
-   claim signatures), the unfinished box / sign step (S.pending, S.parked, S.back: may hold a box private key),
+   claim signatures), the unfinished box / sign step (S.pending, S.parked, S.back, S.openQr: may hold a box private key),
    Xaman sessions (xbox.wsess.v1), the account (comes from the xApp OTT), network (comes from the OTT), stats caches. */
 const US_SET = 'xboxset', US_WAL = 'xboxwal', US_HIS = 'xboxhis', US_HN = 4, US_HC = 50; // history: xboxhis0..3, 50 records each (200 = local cap)
 const US_KEYS = [US_SET, US_WAL, ...Array.from({ length: US_HN }, (_, i) => US_HIS + i)];
@@ -1483,11 +1484,14 @@ function enterSign() {
   if (p.op === 'pack' && p.afterMint) body.append(h('div', { class: 'card stepok' }, '✓ ' + t('keyMadeOk')));
   const items = signTxs();
   const xme = xstate && xstate.me && xstate.me.account;
+  const guestClaim = p.op === 'claim' && !xme && !XAPP;
+  if (guestClaim) $('signSub').textContent = t('needXamanToOpen');
   if (XAPP && !xme) body.append(h('div', { class: 'card xin' }, h('p', { class: 'sm' }, xappMsg())));
+  else if (guestClaim) body.append(xamanGuestOpen('sign'));
   else if (xOn() && !xme) {
     body.append(h('div', { class: 'card xin' }, h('p', { class: 'sm' }, t('signInToSign')), h('button', { class: 'btn y', type: 'button', onclick: () => { afterAccount = () => enterSign(); signIn('sign'); } }, t('signIn'))));
   } else if (xme && xme !== signer) body.append(h('div', { class: 'card warn' }, t('otherAcct') + ' ' + short(signer) + '.'));
-  $('checkBtn').classList.toggle('hide', !!(xme && xme === signer));
+  $('checkBtn').classList.toggle('hide', !!(xme && xme === signer) || guestClaim);
   if (xme && xme === signer) {
     p.st = p.st || {};
     let blocked = false;
@@ -1516,8 +1520,8 @@ function enterSign() {
       } }, t('xamanSign')), out);
     }
     setTimeout(stepPoll, 0);
-  } else items.forEach(it => body.append(jsonBlock(it)));
-  if (!(xme && xme === signer)) {
+  } else if (!guestClaim) items.forEach(it => body.append(jsonBlock(it)));
+  if (!(xme && xme === signer) && !guestClaim) {
   const hashIn = h('input', { class: 'inp', placeholder: 'Hash', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   const hashOut = h('div');
   body.append(h('div', { class: 'card' }, h('div', { class: 'lbl' }, t('checkHash')), hashIn, h('button', { class: 'btn o', type: 'button', onclick: async () => {
@@ -1820,8 +1824,32 @@ $('doneFinish').onclick = () => { S.pending = null; save(); createFor = null; sh
 
 /* ---------- OPEN (recipient) ---------- */
 let openQ = null, openBox = null;
+/* Official Xaman download page (App Store / Google Play links). */
+const XAMAN_DOWNLOAD = 'https://xaman.app/download';
+/* Xaman sign-in redirect drops the URL hash, so the box link is kept here (this device only, may include a bearer key). */
+function rememberOpenQr() {
+  const v = String(($('qrInput') && $('qrInput').value.trim()) || (openQ && openQ.raw) || '').slice(0, 8192);
+  S.openQr = v || null; save();
+}
+function takeOpenQr() {
+  const v = typeof S.openQr === 'string' && S.openQr ? S.openQr : null;
+  if (S.openQr) { S.openQr = null; save(); }
+  return v;
+}
+/* Not signed in with Xaman: Install Xaman + Sign with Xaman. No raw JSON, no r-address field. */
+function xamanGuestOpen(back) {
+  return h('div', { class: 'card xin' },
+    h('p', { class: 'sm' }, t('needXamanToOpen')),
+    h('a', { class: 'btn o', href: XAMAN_DOWNLOAD, target: '_blank', rel: 'noopener noreferrer' }, t('installXaman')),
+    h('button', { class: 'btn y', type: 'button', onclick: () => {
+      if (back === 'open') rememberOpenQr();
+      afterAccount = () => route(back);
+      signIn(back);
+    } }, t('signViaXaman')));
+}
 function enterOpen(text) {
   show('open'); errSet('openErr'); $('openInputCard').classList.remove('hide');
+  if (!text) text = takeOpenQr();
   if (text) { $('boxView').textContent = ''; $('qrInput').value = text.includes('tgs1:') ? text.slice(text.indexOf('tgs1:')) : text; return showBox(); }
   if ($('qrInput').value.trim()) return showBox();
   $('boxView').textContent = '';
@@ -2063,7 +2091,9 @@ async function showBox() {
   const msg = h('p', { class: 'err-line' });
   let opener = null;
   const openBtn = h('button', { class: 'btn y', type: 'button', disabled: b.status !== 0 || namedLocked || null, onclick: () => buildClaim(opener ? opener.value.trim() : curAddr, msg) }, '🎁 ' + t('openNow'));
-  if (namedLocked) rest.append(h('div', { class: 'card' }, msg, openBtn));
+  // browser, no Xaman session: do not ask for an r-address and do not offer raw JSON
+  if (!xme0 && !XAPP && b.status === 0) rest.append(xamanGuestOpen('open'));
+  else if (namedLocked) rest.append(h('div', { class: 'card' }, msg, openBtn));
   else {
     opener = h('input', { class: 'inp', id: 'openerAddr', placeholder: 'r...', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     opener.value = curAddr;

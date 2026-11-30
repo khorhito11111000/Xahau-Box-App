@@ -2932,3 +2932,13 @@ Object.assign(window.BOX_I18N.de, { dlFail: 'Das Bild konnte nicht vorbereitet w
 Object.assign(window.BOX_I18N.zh, { dlFail: '无法准备图片。', dlBrowserFail: '无法打开浏览器保存图片。', dlPicNote: '如果图片没有下载，请点击按钮。' });
 Object.assign(window.BOX_I18N.ja, { dlFail: '画像を準備できませんでした。', dlBrowserFail: '画像を保存するためにブラウザを開けませんでした。', dlPicNote: '画像がダウンロードされない場合は、ボタンを押してください。' });
 Object.assign(window.BOX_I18N.pt, { dlFail: 'Não foi possível preparar a imagem.', dlBrowserFail: 'Não foi possível abrir o navegador para guardar a imagem.', dlPicNote: 'Se a imagem não descarregou, toca no botão.' });
+
+/* Guest open-box (no Xaman session): install / sign-in, no raw JSON */
+Object.assign(window.BOX_I18N.en, { installXaman: 'Install Xaman', signViaXaman: 'Sign with Xaman', needXamanToOpen: 'To open the box you need Xaman.' });
+Object.assign(window.BOX_I18N.es, { installXaman: 'Instalar Xaman', signViaXaman: 'Firmar con Xaman', needXamanToOpen: 'Para abrir la caja necesitas Xaman.' });
+Object.assign(window.BOX_I18N.fr, { installXaman: 'Installer Xaman', signViaXaman: 'Signer avec Xaman', needXamanToOpen: 'Pour ouvrir la boîte, il faut Xaman.' });
+Object.assign(window.BOX_I18N.ru, { installXaman: 'Установи Xaman', signViaXaman: 'Подписать через Xaman', needXamanToOpen: 'Чтобы открыть бокс, нужен Xaman.' });
+Object.assign(window.BOX_I18N.de, { installXaman: 'Xaman installieren', signViaXaman: 'Mit Xaman signieren', needXamanToOpen: 'Zum Öffnen der Box brauchst du Xaman.' });
+Object.assign(window.BOX_I18N.zh, { installXaman: '安装 Xaman', signViaXaman: '通过 Xaman 签名', needXamanToOpen: '打开礼盒需要 Xaman。' });
+Object.assign(window.BOX_I18N.ja, { installXaman: 'Xamanをインストール', signViaXaman: 'Xamanで署名', needXamanToOpen: 'ボックスを開けるにはXamanが必要です。' });
+Object.assign(window.BOX_I18N.pt, { installXaman: 'Instalar Xaman', signViaXaman: 'Assinar com Xaman', needXamanToOpen: 'Para abrir a caixa, precisas do Xaman.' });
