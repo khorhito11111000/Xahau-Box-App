@@ -1734,10 +1734,55 @@ async function drawBox(link) {
   ctx.fillStyle = '#101C4A'; ctx.font = 'bold 26px "DejaVu Sans",Arial,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   ctx.fillText('OPEN BOX', cx + cw / 2, cy + size + pad + 6);
 }
-function canvasBlob() { return new Promise(r => $('boxCanvas').toBlob(r, 'image/jpeg', 0.92)); }
-$('dlBtn').onclick = async () => { const b = await canvasBlob(); const a = h('a', { href: URL.createObjectURL(b), download: 'xahau-box.jpg' }); document.body.append(a); a.click(); a.remove(); };
+function canvasBlob() {
+  return new Promise(r => {
+    try {
+      const cv = $('boxCanvas');
+      if (!cv || typeof cv.toBlob !== 'function') return r(null);
+      cv.toBlob(b => r(b || null), 'image/jpeg', 0.92);
+    } catch { r(null); }
+  });
+}
+function saveBlobFile(b) {
+  const url = URL.createObjectURL(b);
+  const a = h('a', { href: url, download: 'xahau-box.jpg' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function blobDataUrl(b) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(typeof r.result === 'string' ? r.result : '');
+    r.onerror = () => rej(r.error || new Error('read'));
+    r.readAsDataURL(b);
+  });
+}
+/* In a normal browser the picture is saved with <a download>. In the Xaman xApp webview
+   that (and a data: URL) is silently dropped: Android DownloadManager only accepts http(s).
+   Show the picture as a local data: image so the user can press and hold to save it. */
+function showSaveImg(dataUrl) {
+  const prev = $('dlSave'); if (prev) prev.remove();
+  const close = () => { const e = $('dlSave'); if (e) e.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = ev => { if (ev.key === 'Escape') close(); };
+  const box = h('div', { class: 'dlsave-box', onclick: e => e.stopPropagation() },
+    h('div', { class: 'mwhd' }, h('b', null, t('download')), h('button', { class: 'mwx', type: 'button', onclick: close, 'aria-label': 'close' }, '✕')),
+    h('p', { class: 'sm dlsave-note' }, t('dlHold')),
+    h('img', { class: 'dlsave-img', src: dataUrl, alt: t('download') }));
+  document.body.append(h('div', { class: 'dlsave', id: 'dlSave', role: 'dialog', 'aria-modal': 'true', onclick: close }, box));
+  document.addEventListener('keydown', onKey);
+}
+$('dlBtn').onclick = async () => {
+  try {
+    const b = await canvasBlob();
+    if (!b) return toast(t('dlFail'));
+    if (!XAPP) { saveBlobFile(b); return; }
+    const url = await blobDataUrl(b);
+    if (!url || url.indexOf('data:image/') !== 0) return toast(t('dlFail'));
+    showSaveImg(url);
+  } catch { toast(t('dlFail')); }
+};
 $('shareBtn').onclick = async () => {
-  const b = await canvasBlob(); const f = new File([b], 'xahau-box.jpg', { type: 'image/jpeg' });
+  const b = await canvasBlob(); if (!b) return toast(t('dlFail')); const f = new File([b], 'xahau-box.jpg', { type: 'image/jpeg' });
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Xahau Box' }); } catch {} } else copy(doneLink);
 };
 $('copyLinkBtn').onclick = () => copy(doneLink);
