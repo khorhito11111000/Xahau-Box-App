@@ -2024,6 +2024,7 @@ $('qrPaste').onclick = async () => {
   $('qrInput').value = txt.trim(); showBox();
 };
 async function showBox() {
+  const fromDrop = dropShowNow; dropShowNow = false; // a billboard box was just handed out: show what is inside, no extra tap
   errSet('openErr'); const v = $('boxView'); v.textContent = '';
   { const dm = String($('qrInput').value || '').match(/drop\/(testnet|mainnet)\/([0-9a-f]{24})/); if (dm) { $('qrInput').value = ''; return enterDrop(dm[1], dm[2]); } } // billboard link pasted or scanned
   const q = parseQr($('qrInput').value); if (!q) return errSet('openErr', t('badQr'));
@@ -2060,8 +2061,8 @@ async function showBox() {
       tok && gcTok(tok) ? gcWarn() : null,
       gp.length ? (tok && !gcTok(tok) ? tokInside(h('div', { class: 'ginside' }), tok, t('giftInside') + ': ' + gp.join(' + ')) : h('div', { class: 'ginside' }, t('giftInside') + ': ' + gp.join(' + '))) : null,
       gmeta,
-      h('button', { class: 'btn navy', type: 'button', onclick: () => { gc.remove(); rest.classList.remove('hide'); } }, t('giftSee')));
-    rest.classList.add('hide'); v.prepend(gc);
+      fromDrop ? null : h('button', { class: 'btn navy', type: 'button', onclick: () => { gc.remove(); rest.classList.remove('hide'); } }, t('giftSee')));
+    if (!fromDrop) rest.classList.add('hide'); v.prepend(gc);
   }
   if (!b) {
     if (L.isAddress(q.h)) card.append(addrCopyRow(t('giftFrom'), q.h));
@@ -2091,7 +2092,7 @@ async function showBox() {
   // opener: for an addressed box, a wrong (or missing) account cannot open or build a raw claim tx
   const msg = h('p', { class: 'err-line' });
   let opener = null;
-  const openBtn = h('button', { class: 'btn y', type: 'button', disabled: b.status !== 0 || namedLocked || null, onclick: () => buildClaim(opener ? opener.value.trim() : curAddr, msg) }, '🎁 ' + t('openNow'));
+  const openBtn = h('button', { class: 'btn y', type: 'button', disabled: b.status !== 0 || namedLocked || null, onclick: () => { buildClaim(opener ? opener.value.trim() : curAddr, msg); if (fromDrop && current === 'sign') setTimeout(() => { const sb = $('signBody') && $('signBody').querySelector('button.btn.y'); if (sb) sb.click(); }, 0); } }, '🎁 ' + t('openNow'));
   // browser, no Xaman session: do not ask for an r-address and do not offer raw JSON
   if (!xme0 && !XAPP && b.status === 0) rest.append(xamanGuestOpen('open'));
   else if (namedLocked) rest.append(h('div', { class: 'card' }, msg, openBtn));
@@ -2099,13 +2100,6 @@ async function showBox() {
     opener = h('input', { class: 'inp', id: 'openerAddr', placeholder: 'r...', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     opener.value = curAddr;
     rest.append(h('div', { class: 'card' }, h('div', { class: 'lbl' }, t('youOpen')), opener, msg, openBtn));
-  }
-  if (dropAutoClaim) {
-    dropAutoClaim = false;
-    if (xme0 && b && b.status === 0 && !namedLocked) {
-      buildClaim(xme0, msg);
-      setTimeout(() => { const b = $('signBody') && $('signBody').querySelector('button.btn.y'); if (b) b.click(); }, 0);
-    }
   }
 }
 function namedOpenLocked(q, me) { return !!(q && q.kind === 'named' && me !== q.a); }
@@ -3181,7 +3175,7 @@ async function dropGetBox(net, id, who, msg, btn, ts) {
     if (ts && ts.reset) ts.reset();
     if (!r.ok) { if (['empty', 'expired', 'closed', 'paused'].includes(r.error)) return enterDrop(net, id); msg.textContent = tOr('dropE_' + r.error, t('dropE_other') + ' (' + r.error + ')'); return; }
     dropPut({ net, id, pk: String(r.pk || '').toUpperCase(), a: who });
-    dropAutoClaim = true;
+    dropShowNow = true;
     enterOpen(r.named); $('openInputCard').classList.add('hide'); // a billboard box: no need to show its link field
   } catch { if (ts && ts.reset) ts.reset(); msg.textContent = t('dropNoService'); }
   finally { dropBusy = false; if (btn) btn.disabled = false; }
@@ -3242,7 +3236,7 @@ function dropRemember(net, id) {
   try { sessionStorage.setItem(DROP_RET, net + '/' + id); } catch {}
   setXamanDropRedirect(net, id);
 }
-let dropAutoClaim = false;
+let dropShowNow = false;
 function handleHash() {
   startLive();
   const dlRaw = takeDlHash();
