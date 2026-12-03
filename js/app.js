@@ -862,7 +862,7 @@ function initXaman() {
   if (!C.XAMAN_API_KEY) { $('xamanBtn').classList.add('dis'); return; }
   if (XAPP) return initXapp();
   if (!window.XummPkce) { $('xamanBtn').classList.add('dis'); return; }
-  xp = new window.XummPkce(C.XAMAN_API_KEY, { redirectUrl: location.origin + location.pathname, rememberJwt: true });
+  xp = new window.XummPkce(C.XAMAN_API_KEY, { redirectUrl: xamanRedirectUrl(), rememberJwt: true });
   // 'success' / 'retrieved' also fire in a NEW tab opened by the return from Xaman (Android): the SDK reads the
   // ?authorization_code from the address and finishes the sign-in there (its PKCE verifier lives in localStorage).
   const on = async () => {
@@ -1021,7 +1021,8 @@ async function xamanSign(tx, box, onCreated) {
   const sdk = xstate.sdk, inX = !!xstate.xapp;
   let sub;
   // xApp: an expired sign request also settles it (no polling there to notice it); normal browser: unchanged
-  try { sub = await sdk.payload.createAndSubscribe({ txjson: tx }, ev => { if (typeof ev.data.signed !== 'undefined' || (inX && ev.data.expired)) return ev.data; }); }
+  const ret = xamanReturnUrl();
+  try { sub = await sdk.payload.createAndSubscribe({ txjson: tx, options: { return_url: { app: ret, web: ret } } }, ev => { if (typeof ev.data.signed !== 'undefined' || (inX && ev.data.expired)) return ev.data; }); }
   catch (e) { e.xaman = true; throw e; }
   if (!sub || !sub.created) { const e = new Error('Unexpected response from XUMM API [POST:payload]'); e.xaman = true; throw e; }
   if (onCreated) try { onCreated(sub.created); } catch {}
@@ -2099,6 +2100,13 @@ async function showBox() {
     opener.value = curAddr;
     rest.append(h('div', { class: 'card' }, h('div', { class: 'lbl' }, t('youOpen')), opener, msg, openBtn));
   }
+  if (dropAutoClaim) {
+    dropAutoClaim = false;
+    if (xme0 && b && b.status === 0 && !namedLocked) {
+      buildClaim(xme0, msg);
+      setTimeout(() => { const b = $('signBody') && $('signBody').querySelector('button.btn.y'); if (b) b.click(); }, 0);
+    }
+  }
 }
 function namedOpenLocked(q, me) { return !!(q && q.kind === 'named' && me !== q.a); }
 function buildClaim(who, msg) {
@@ -3140,7 +3148,14 @@ async function enterDrop(net, id, note) {
   if (st !== 'live') { v.append(h('div', { class: 'card warn' }, h('b', null, tOr('drop_' + st, t('dropNotLive'))), h('p', { class: 'sm' }, tOr('drop_' + st + 'T', '')))); return; }
   const who = (xstate && xstate.me && xstate.me.account) || (S.account && S.account.address) || '';
   const box = h('div', { class: 'card' }); v.append(box);
-  if (!who) { box.append(h('p', { class: 'sm' }, t('dropNeedAcct')), h('button', { class: 'btn y', type: 'button', onclick: () => { afterAccount = () => enterDrop(net, id); show('account'); } }, t('dropSignIn'))); return; }
+  if (who) { try { sessionStorage.removeItem(DROP_RET); } catch {} if (S.back === 'drop') { S.back = null; save(); } }
+  if (!who) {
+    box.append(h('p', { class: 'sm' }, t('dropNeedAcct')), h('button', { class: 'btn y', type: 'button', onclick: () => {
+      dropRemember(net, id);
+      signIn('drop');
+    } }, t('signIn')));
+    return;
+  }
   box.append(row(t('dropFor'), short(who)));
   const msg = h('p', { class: 'err-line' });
   const tsHost = h('div', { class: 'tswrap' });
@@ -3166,6 +3181,7 @@ async function dropGetBox(net, id, who, msg, btn, ts) {
     if (ts && ts.reset) ts.reset();
     if (!r.ok) { if (['empty', 'expired', 'closed', 'paused'].includes(r.error)) return enterDrop(net, id); msg.textContent = tOr('dropE_' + r.error, t('dropE_other') + ' (' + r.error + ')'); return; }
     dropPut({ net, id, pk: String(r.pk || '').toUpperCase(), a: who });
+    dropAutoClaim = true;
     enterOpen(r.named); $('openInputCard').classList.add('hide'); // a billboard box: no need to show its link field
   } catch { if (ts && ts.reset) ts.reset(); msg.textContent = t('dropNoService'); }
   finally { dropBusy = false; if (btn) btn.disabled = false; }
@@ -3187,6 +3203,46 @@ async function dropClaimedByMe(p) {
 const DROP_LOST = /tgs: (unknown|busy)/;
 if (C.BUILDER_URL) $('goBuild').href = C.BUILDER_URL; // small footer link to the billboard builder page
 $('goBuild').classList.toggle('hide', !C.BUILDER_URL || XAPP);
+const DROP_RET = 'xbox.drop.return'; // sessionStorage: net/id across the Xaman OAuth redirect in this tab
+function dropFromLocation() {
+  const hs = decodeURIComponent((location.hash || '').slice(1));
+  if (hs.startsWith('drop/')) { const [, net, id] = hs.split('/'); if (C.NETWORKS[net] && /^[0-9a-f]{16,64}$/.test(id || '')) return { net, id }; }
+  try {
+    const q = new URL(location.href).searchParams.get('drop') || '';
+    const m = /^(testnet|mainnet)\/([0-9a-f]{24})$/.exec(q);
+    if (m) return { net: m[1], id: m[2] };
+  } catch {}
+  return null;
+}
+function dropFromSession() {
+  try {
+    const m = /^(testnet|mainnet)\/([0-9a-f]{24})$/.exec(sessionStorage.getItem(DROP_RET) || '');
+    if (m) return { net: m[1], id: m[2] };
+  } catch {}
+  return null;
+}
+function dropSaved() {
+  return dropFromLocation() || dropFromSession() || (S.back === 'drop' && dropGet() && dropGet().net && dropGet().id ? { net: dropGet().net, id: dropGet().id } : null);
+}
+function dropQueryUrl(net, id) { return location.origin + location.pathname + '?drop=' + encodeURIComponent(net + '/' + id); }
+function xamanRedirectUrl() { const d = dropFromLocation() || dropFromSession(); return d ? dropQueryUrl(d.net, d.id) : (location.origin + location.pathname); }
+function xamanReturnUrl() {
+  const d = dropSaved();
+  const q = d ? ('?drop=' + encodeURIComponent(d.net + '/' + d.id)) : (location.search || '');
+  return location.origin + location.pathname + q + ((location.hash && location.hash !== '#') ? location.hash : '#sign');
+}
+function setXamanDropRedirect(net, id) {
+  const url = dropQueryUrl(net, id);
+  try { if (xp && xp.options) xp.options.redirectUrl = url; if (xp && xp.pkce && xp.pkce.config) xp.pkce.config.redirect_uri = url; } catch {}
+}
+function dropRemember(net, id) {
+  dropPut(Object.assign({}, dropGet() || {}, { net, id }));
+  S.back = 'drop'; save();
+  afterAccount = () => enterDrop(net, id);
+  try { sessionStorage.setItem(DROP_RET, net + '/' + id); } catch {}
+  setXamanDropRedirect(net, id);
+}
+let dropAutoClaim = false;
 function handleHash() {
   startLive();
   const dlRaw = takeDlHash();
@@ -3194,7 +3250,9 @@ function handleHash() {
   const hs = decodeURIComponent(location.hash.slice(1));
   { const kq = kcLink(location.href); if (kq) { history.replaceState(null, '', location.pathname + '#home'); return enterKeyCheck(kq); } }
   if (hs.startsWith('tgs1:')) { history.replaceState(null, '', '#open'); return enterOpen(hs); }
-  if (hs.startsWith('drop/')) { const [, net, id] = hs.split('/'); return enterDrop(net, id); }
+  const drop = dropSaved();
+  if (drop && (dropFromLocation() || dropFromSession() || S.back === 'drop' || (location.hash || '').indexOf('drop/') === 1)) return enterDrop(drop.net, drop.id);
+  if (S.pending && S.pending.op === 'claim') return enterSign();
   route(hs || 'home');
 }
 window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== current) handleHash(); });
