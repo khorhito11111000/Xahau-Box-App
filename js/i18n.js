@@ -2942,3 +2942,13 @@ Object.assign(window.BOX_I18N.de, { installXaman: 'Xaman installieren', signViaX
 Object.assign(window.BOX_I18N.zh, { installXaman: '安装 Xaman', signViaXaman: '通过 Xaman 签名', needXamanToOpen: '打开礼盒需要 Xaman。' });
 Object.assign(window.BOX_I18N.ja, { installXaman: 'Xamanをインストール', signViaXaman: 'Xamanで署名', needXamanToOpen: 'ボックスを開けるにはXamanが必要です。' });
 Object.assign(window.BOX_I18N.pt, { installXaman: 'Instalar Xaman', signViaXaman: 'Assinar com Xaman', needXamanToOpen: 'Para abrir a caixa, precisas do Xaman.' });
+
+/* done screen: save link/QR reminder (v20261204a) */
+Object.assign(window.BOX_I18N.en, { doneSaveWarn: "Save the link or QR yourself: copy it or download the picture. The link is stored only in this browser. If the browser data is cleared, it cannot be recovered." });
+Object.assign(window.BOX_I18N.es, { doneSaveWarn: "Guarda el enlace o el QR tú mismo: cópialo o descarga la imagen. El enlace se guarda solo en este navegador. Si se borran los datos del navegador, no se podrá recuperar." });
+Object.assign(window.BOX_I18N.fr, { doneSaveWarn: "Enregistrez le lien ou le QR de votre côté : copiez-le ou téléchargez l’image. Le lien n’est conservé que dans ce navigateur. Si les données du navigateur sont effacées, il ne pourra pas être récupéré." });
+Object.assign(window.BOX_I18N.ru, { doneSaveWarn: "Сохрани ссылку или QR у себя: скопируй или скачай картинку. Ссылка хранится только в этом браузере. Если очистить данные браузера, восстановить её будет нельзя." });
+Object.assign(window.BOX_I18N.de, { doneSaveWarn: "Speichere den Link oder QR selbst: kopiere ihn oder lade das Bild herunter. Der Link wird nur in diesem Browser gespeichert. Wenn die Browserdaten gelöscht werden, lässt er sich nicht wiederherstellen." });
+Object.assign(window.BOX_I18N.zh, { doneSaveWarn: "请自行保存链接或二维码：复制链接或下载图片。链接只保存在此浏览器中。如果清除浏览器数据，将无法恢复。" });
+Object.assign(window.BOX_I18N.ja, { doneSaveWarn: "リンクまたは QR は自分で保存してください：コピーするか、画像を保存してください。リンクはこのブラウザにのみ保存されます。ブラウザのデータを消すと、復元できません。" });
+Object.assign(window.BOX_I18N.pt, { doneSaveWarn: "Guarda o link ou o QR contigo: copia ou baixa a imagem. O link fica guardado só neste navegador. Se os dados do navegador forem apagados, não será possível recuperá-lo." });

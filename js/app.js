@@ -1695,7 +1695,7 @@ async function finishPack(only) {
   if (!only) { createFor = null; wStep = 1; sel.gift = null; sel.key = null; sel.fresh = null; sel.held = null; $('amtInput').value = ''; if (acct && b.ktid) { acct.keyOf.add(b.ktid); acct.tokens = acct.tokens.filter(x => x.index !== b.ktid || !b.sentTo); } $('expSel').value = '0'; } // box made: next "Create" starts from step 1
   show('done');
   const kb = b.kind === 'token';
-  $('boxImgWrap').classList.toggle('hide', kb); $('linkFoot').classList.toggle('hide', kb); $('keyPart').classList.toggle('hide', !kb);
+  $('boxImgWrap').classList.toggle('hide', kb); $('linkFoot').classList.toggle('hide', kb); $('doneSaveWarn').classList.toggle('hide', kb); $('keyPart').classList.toggle('hide', !kb);
   document.querySelector('#s-done .donehead').classList.toggle('kd', kb);
   { const hh = document.querySelector('#s-done .donehead h2'); hh.dataset.t = kb ? (b.held != null ? 'hkDoneT' : 'kdBoxT') : 'boxReady'; hh.textContent = t(hh.dataset.t); }
   if (!kb) await drawBox(doneLink);
