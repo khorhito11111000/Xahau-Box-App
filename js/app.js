@@ -3086,7 +3086,7 @@ $('hkGo').onclick = async () => {
     out.textContent = '';
     if (!ok) return errSet('hkErr', t('hkNoDef'));
     if (hasHook(await accountObjects(tx.Account).catch(() => []))) { out.append(h('p', { class: 'sub ok' }, '✓ ' + t('hkAlready'))); $('hkGo').classList.add('hide'); return; }
-    out.append(h('div', { class: 'card' + (S.net === 'mainnet' ? ' warn' : '') }, row(t('hkAcct'), short(tx.Account), 'mono'), row(t('hkNet'), NET().label + ' · ' + tx.NetworkID)), h('p', { class: 'sm' }, t('hkFeeNote')));
+    out.append(h('div', { class: 'card' + (S.net === 'mainnet' ? ' warn' : '') }, row(t('hkAcct'), short(tx.Account), 'mono'), row(t('hkNet'), NET().label + ' · ' + tx.NetworkID)), h('p', { class: 'sm yel' }, t('hkSlotWarn')), h('p', { class: 'sm' }, t('hkFeeNote')));
     const box = h('div'); out.append(box);
     const id = await xamanSign(tx, box);
     box.textContent = ''; box.append(h('p', { class: 'sub' }, t('hkSent')), h('p', { class: 'mono sm' }, id),
