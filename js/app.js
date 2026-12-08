@@ -452,7 +452,7 @@ const appUrl = () => C.APP_URL || (location.origin + location.pathname);
 const qrLink = q => appUrl() + '#' + q;
 
 /* ---------- screens ---------- */
-const SCREENS = ['home', 'account', 'create', 'sign', 'done', 'dl', 'open', 'opened', 'sent', 'settings', 'mybx', 'keycheck', 'drop'];
+const SCREENS = ['home', 'account', 'create', 'sign', 'done', 'dl', 'open', 'opened', 'sent', 'settings', 'mybx', 'keycheck', 'keysell', 'drop'];
 let current = 'home', afterAccount = null;
 /* Back: the in-page "Back" button and the phone's / browser's Back do the same thing (goBack).
    History holds at most one extra entry above "#home" ({xb:1}): leaving home adds it, moving between
@@ -464,7 +464,7 @@ const armed = () => !!(history.state && history.state.xb);
 /* A box being made / just made / opened belongs to the wallet that signs it. Switching wallets (or signing out) must never
    leave the previous wallet's box, link or QR on screen: its unfinished step is parked under its own address and comes
    back only when that wallet is active again. */
-const OWN_SCREENS = ['create', 'sign', 'done', 'sent', 'opened'];
+const OWN_SCREENS = ['create', 'sign', 'done', 'sent', 'opened', 'keysell'];
 let screenOwner = null;
 function pOwner(p) { if (!p) return null; if (p.op === 'pack') return p.box && p.box.h || null; if (p.op === 'open') return p.h || null; return p.tx && p.tx.Account || null; }
 function acctSwap() {
@@ -524,7 +524,9 @@ function goBack() {
       if (p && p.op === 'remit' && p.from === 'boxes') { S.pending = null; save(); return enterBoxes(); }
       if (p && p.op === 'remit' && p.from === 'inbox') { S.pending = null; save(); return enterInbox(); }
       if (p && p.op === 'burn') { S.pending = null; save(); return burnBack(p); }
+      if (p && (p.op === 'sell' || p.op === 'unsell')) { S.pending = null; save(); return enterKeySell(p.kid); }
       return show('home');
+    case 'keysell': return enterMyBoxes('keys');
     case 'done': return doneFrom === 'boxes' ? enterBoxes() : show('home');
     case 'sent': return sentFrom === 'inbox' ? enterInbox() : enterBoxes();
     case 'create': { const st = wSteps(), i = st.indexOf(wStep); if (i > 0) { wShow(st[i - 1]); window.scrollTo(0, 0); return; } return show('home'); }
@@ -564,7 +566,7 @@ async function goHome() {
     const signed = Object.values(p.st || {}).some(x => x && ['signed', 'ok'].includes(x.st));
     if (!signed) {
       if (p.op === 'remit' && p.back && p.back.box) { S.pending = p.back; save(); }
-      else if ((p.op === 'claim' && p.from === 'inbox') || p.op === 'remit' || p.op === 'burn') { S.pending = null; save(); }
+      else if ((p.op === 'claim' && p.from === 'inbox') || p.op === 'remit' || p.op === 'burn' || p.op === 'sell' || p.op === 'unsell') { S.pending = null; save(); }
     }
   }
   show('home');
@@ -1342,18 +1344,24 @@ function kidBox(id, check = true) {
     h('div', { class: 'row2' }, h('button', { class: 'btn w', type: 'button', onclick: stop(() => copy(id)) }, t('kidCopy')),
       check ? h('button', { class: 'btn o', type: 'button', onclick: stop(() => enterKeyCheck(id)) }, t('kcBtn')) : null));
 }
+/* Digest of the key tokens' metadata (XLS-35: SHA-512Half of the whitespace-trimmed JSON document, not of the image).
+   KEY_DIGEST = first 32 bytes of SHA-512 of the exact bytes of img/key.json (256 bytes, one line, no trailing newline; the same as
+   JSON.stringify(JSON.parse(file)) which is what Wietse's XLS-35 digest generator hashes).
+   !!! img/key.json must NEVER change (not even a space): every key minted with this Digest points to it. New metadata = a NEW file
+   (for example key2.json) with a new Digest constant, never an edit of this one. */
+const KEY_DIGEST = 'BAAF177BD7D9FF8B4A18B5C2DE489C385E107B5F856CA6AFFEEEA535974AAB9C';
 function keyUri() {
   const n = new Uint8Array(8); crypto.getRandomValues(n);
   return new URL('img/key.json', appUrl()).href + '?k=' + L.hex.toHex(n).toLowerCase();
 }
-function mintTx(account, uriText) { return srcTag({ TransactionType: 'URITokenMint', Account: account, NetworkID: NET().networkId, Flags: 0, URI: L.hex.toHex(new TextEncoder().encode(uriText)) }); }
+function mintTx(account, uriText, digest) { const tx = { TransactionType: 'URITokenMint', Account: account, NetworkID: NET().networkId, Flags: 0, URI: L.hex.toHex(new TextEncoder().encode(uriText)) }; if (digest) tx.Digest = digest; return srcTag(tx); }
 $('mintKeyBtn').onclick = () => {
   errSet('createErr');
   return; // a key is made only by «Build box», together with its box
   if (!acct) return;
   if (!acct.hook) return errSet('createErr', t('hookNo'));
   if (!canMint(acct)) return errSet('createErr', t('mintNoFunds'));
-  const tx = mintTx(acct.address, keyUri());
+  const tx = mintTx(acct.address, keyUri(), KEY_DIGEST);
   const tid = L.uriTokenId(acct.address, tx.URI);
   S.pending = { op: 'mint', tx, tid, form: { amt: $('amtInput').value, gift: sel.gift, expDays: Number($('expSel').value) } }; save();
   enterSign();
@@ -1418,7 +1426,7 @@ $('packBtn').onclick = async () => {
   if (k === 'token' && heldN === null && !(sel.key && sel.key === sel.fresh)) {
     sel.key = null; sel.fresh = null;
     if (!canMint(acct)) return errSet('createErr', t('mintNoFunds'));
-    const tx = mintTx(acct.address, keyUri()); const tid = L.uriTokenId(acct.address, tx.URI);
+    const tx = mintTx(acct.address, keyUri(), KEY_DIGEST); const tid = L.uriTokenId(acct.address, tx.URI);
     S.pending = { op: 'mint', tx, tid, auto: true, audit: needsAudit(acct, !!sel.gift), what: boxWhat(amt, !!sel.gift), form: { amt: $('amtInput').value, gift: sel.gift, expDays: Number($('expSel').value) } }; save();
     return enterSign();
   }
@@ -1453,6 +1461,8 @@ function signLabels(p) {
   }
   if (p.op === 'claim') { const p2 = []; if (p.amt && BigInt('0x' + p.amt)) p2.push(dropsToXah(BigInt('0x' + p.amt)) + ' XAH'); if (p.tid && !isZero(p.tid)) p2.push(t('sigTok')); return [L2(1, 1, t('sigClaim').replace('{what}', p2.join(' + ') || '—'))]; }
   if (p.op === 'open') return [L2(1, 1, t('sigOpen'))];
+  if (p.op === 'sell') return [L2(1, 1, t('sigSell').replace('{p}', dropsToXah(p.tx.Amount) + ' XAH'))];
+  if (p.op === 'unsell') return [L2(1, 1, t('sigUnsell'))];
   if (p.op === 'remit') return [L2(1, 1, t('sigRemit').replace('{a}', short(p.tx.Destination)))];
   return [t('stepOnly')];
 }
@@ -1474,7 +1484,7 @@ function enterSign() {
   // a step made on the other network (testnet / mainnet) is never shown for signing here
   const pn = p.op === 'pack' ? p.box.net : p.net; if (!pn) { p.net = S.net; save(); } else if (pn !== S.net) return show('home');
   show('sign'); errSet('signErr');
-  const titles = { pack: 'packTitle', claim: 'claimTitle', open: 'openTitle', remit: 'remitTitle', mint: 'mintTitle', gmint: 'gcMintTitle', burn: 'burnTitle' };
+  const titles = { pack: 'packTitle', claim: 'claimTitle', open: 'openTitle', remit: 'remitTitle', mint: 'mintTitle', gmint: 'gcMintTitle', burn: 'burnTitle', sell: 'ksSignT', unsell: 'ksUnsignT' };
   $('signTitle').textContent = t(titles[p.op]);
   const signer = p.op === 'pack' ? p.box.h : p.tx.Account;
   const xme0 = xstate && xstate.me && xstate.me.account;
@@ -1620,6 +1630,11 @@ async function checkPending() {
     if (acct && acct.tokens) acct.tokens = acct.tokens.filter(x => x.index !== p.tx.URITokenID);
     S.pending = null; save(); stDirty(); burnedNote = { id: p.tx.URITokenID, key: p.from === 'boxes' }; return burnBack(p);
   }
+  if (p.op === 'sell' || p.op === 'unsell') {
+    const tok = await uriToken(p.kid).catch(() => null);
+    if (!tok || !(p.op === 'sell' ? String(tok.Amount) === p.tx.Amount : tok.Amount === undefined)) return errSet('signErr', t('notYet'));
+    S.pending = null; save(); stDirty(); return enterKeySell(p.kid, p.op);
+  }
   if (p.op === 'remit') {
     const tok = await uriToken(p.tx.URITokenIDs[0]); if (!tok || tok.Owner !== p.tx.Destination) return errSet('signErr', t('notYet'));
     const back = p.back; if (back && back.box) back.box.sentTo = p.tx.Destination; if (acct && acct.tokens) acct.tokens = acct.tokens.filter(x => x.index !== p.tx.URITokenIDs[0]); if (sel.key === p.tx.URITokenIDs[0]) { sel.key = null; sel.fresh = null; } S.pending = back || null; save(); return showSent(p);
@@ -1748,9 +1763,9 @@ function canvasBlob(cv) {
     } catch { r(null); }
   });
 }
-function saveBlobFile(b) {
+function saveBlobFile(b, name) {
   const url = URL.createObjectURL(b);
-  const a = h('a', { href: url, download: 'xahau-box.jpg' });
+  const a = h('a', { href: url, download: name || 'xahau-box.jpg' });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
@@ -1989,6 +2004,7 @@ async function kcCheck() {
   const c = h('div', { class: 'card kycard' }); v.append(c);
   c.append(h('div', { class: 'kyhead' }, h('img', { class: 'hkimg', src: 'img/key.jpg?v=4', alt: '' }), h('span', {}, h('b', {}, '🔑 ' + short(id)), r.tok.Amount !== undefined ? h('span', { class: 'bbadge burnt' }, t('kySale')) : null)));
   c.append(kidBox(id, false));
+  if (r.isKey && S.account && r.net === S.net && r.tok.Owner === S.account.address) c.append(h('button', { class: 'btn ' + (r.tok.Amount !== undefined ? 'y' : 'o'), type: 'button', onclick: () => enterKeySell(id) }, '🏷 ' + t(r.tok.Amount !== undefined ? 'ksOpenOn' : 'ksOpen')));
   if (r.net !== S.net) c.append(h('p', { class: 'sm yel' }, '⚠️ ' + t('kcOtherNet').replace('{n}', C.NETWORKS[r.net].label)));
   c.append(row('Network', C.NETWORKS[r.net].label), row(t('kcCreator'), short(r.tok.Issuer), 'mono'), row(t('kcHolder'), short(r.tok.Owner), 'mono'));
   if (!r.isKey) { c.append(h('p', { class: 'err-line' }, t('kcNotKey'))); return; }
@@ -2016,6 +2032,78 @@ function kcLink(href) { try { const u = new URL(href), q = u.searchParams.get('k
 const kcShare = id => new URL('#keycheck=' + id, appUrl()).href;
 function enterKeyCheck(id) { show('keycheck'); errSet('kcErr'); $('kcView').textContent = ''; if (id) { $('kcInput').value = id; kcCheck(); } }
 $('goKeyCheck').onclick = () => enterKeyCheck();
+
+/* ---------- SELL A KEY TOKEN: the owner lists the key with a plain URITokenCreateSellOffer (no hook involved).
+   With an offer on the ledger the page draws a picture for a post: img/key.jpg + a QR to this key's own explorer page. ---------- */
+const sellTx = (acc, id, drops, dest) => { const tx = Object.assign(base('URITokenCreateSellOffer', acc), { URITokenID: id, Amount: String(drops) }); if (dest) tx.Destination = dest; return tx; };
+const unsellTx = (acc, id) => Object.assign(base('URITokenCancelSellOffer', acc), { URITokenID: id });
+const offerText = a => typeof a === 'string' ? dropsToXah(a) + ' XAH' : (a && a.value ? a.value + ' ' + (a.currency || '') : '?');
+async function drawKeyPic(id, cv) {
+  const ctx = cv.getContext('2d'), bg = await loadImg('img/key.jpg?v=4'); cv.width = bg.width; cv.height = bg.height; ctx.drawImage(bg, 0, 0);
+  const qr = await loadImg(await L.qrDataURL(tokExplorer(id), { margin: 1, width: 600, errorCorrectionLevel: 'M' }));
+  // white rounded card bottom-right (covers the small «KEY TOKEN» card), «SCAN TO BUY» under the QR
+  const k = bg.width / 800, x = 492 * k, y = 476 * k, w = 296 * k, hh = 316 * k, q = 262 * k;
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(x, y, w, hh, 22 * k); ctx.fill();
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(qr, x + (w - q) / 2, y + 12 * k, q, q);
+  ctx.fillStyle = '#101C4A'; ctx.font = 'bold ' + Math.round(27 * k) + 'px "DejaVu Sans",Arial,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText('SCAN TO BUY', x + w / 2, y + 12 * k + q + 8 * k);
+}
+let ksSeq = 0;
+function ksLink(label, url) {
+  return h('div', { class: 'kid' }, h('div', { class: 'lbl' }, label), h('p', { class: 'mono kidv' }, url),
+    h('div', { class: 'row2' }, h('button', { class: 'btn w', type: 'button', onclick: () => copy(url) }, t('copyLink'))));
+}
+async function enterKeySell(id, done) {
+  id = String(id || '').toUpperCase(); if (!/^[0-9A-F]{64}$/.test(id) || !S.account) return enterMyBoxes('keys');
+  show('keysell'); errSet('ksErr'); const v = $('ksView'); v.textContent = ''; v.append(h('div', { class: 'spin sm' }));
+  const seq = ++ksSeq, me = S.account.address; let r = null;
+  // the public node can answer «busy» for a moment: ask again a couple of times before saying «not found»
+  try { for (let i = 0; i < 3 && !r; i++) { if (i) await sleep(1500); r = await kcRead(S.net, id); if (seq !== ksSeq) return; } } catch (e) { if (seq !== ksSeq) return; v.textContent = ''; return errSet('ksErr', e.message); }
+  if (seq !== ksSeq) return; v.textContent = '';
+  if (!r) return errSet('ksErr', t('kcNotFound'));
+  if (!r.isKey) return errSet('ksErr', t('kcNotKey'));
+  const tok = r.tok, sale = tok.Amount !== undefined, c = h('div', { class: 'card kycard' }); v.append(c);
+  if (done) c.append(h('div', { class: 'card stepok' }, '✓ ' + t(done === 'sell' ? 'ksDoneSell' : 'ksDoneUnsell')));
+  c.append(h('div', { class: 'kyhead' }, h('img', { class: 'hkimg', src: 'img/key.jpg?v=4', alt: '' }), h('span', {}, h('b', {}, '🔑 ' + t('tokenKind') + ' ' + short(id)), sale ? h('span', { class: 'bbadge burnt' }, t('kySale')) : null)), kidBox(id, false));
+  if (tok.Owner !== me) { c.append(h('p', { class: 'err-line' }, t('ksNotOwner'))); return; }
+  // boxes under this key: what the buyer gets, and any time limit
+  c.append(h('div', { class: 'lbl' }, t('ksBoxes') + ' (' + r.boxes.length + ')'));
+  if (!r.boxes.length) c.append(h('div', { class: 'card warn' }, '⚠️ ' + t('ksNoBoxes')));
+  for (const b of r.boxes) c.append(h('div', { class: 'hkbox' }, '#' + b.nonce + ' · ' + boxSum(b) + (b.status === 0 ? '' : ' · ' + t('stClaiming'))));
+  if (r.boxes.length) c.append(h('p', { class: 'sm yel' }, '⚠️ ' + t('kyAllGo').replace('{n}', r.boxes.length)));
+  const timed = r.boxes.filter(b => parseInt(b.exp, 16));
+  if (timed.length) {
+    const w = h('div', { class: 'card warn' }, h('p', { class: 'sm' }, '⚠️ ' + t('ksExpWarn'))); c.append(w);
+    for (const b of timed) { const e = parseInt(b.exp, 16); w.append(row('#' + b.nonce + ' · ' + t('ledgerExp'), String(e), r.cur > e ? 'bad' : 'yel'), r.cur > e ? row(t('timeLeft'), t('expiredState'), 'bad') : leftRow(e, r.cur)); }
+  }
+  // current offer + picture
+  if (sale) {
+    c.append(h('div', { class: 'lbl' }, t('ksCurrent')), row(t('ksPrice'), offerText(tok.Amount), 'yel'));
+    if (tok.Destination) c.append(row(t('ksOnlyFor'), short(tok.Destination), 'mono'), h('p', { class: 'sm' }, t('ksDestKeep')));
+    const cv = h('canvas', { width: 800, height: 800 }), box = h('div', { class: 'card' }, h('div', { class: 'lbl' }, t('ksPicH')), h('div', { class: 'boximg ksimg' }, cv), h('p', { class: 'sm' }, t('ksPicNote')));
+    c.append(box);
+    drawKeyPic(id, cv).then(() => {
+      const nm = 'xahau-box-key-' + id.slice(0, 8) + '.jpg';
+      box.append(h('div', { class: 'foot ksfoot' },
+        h('button', { class: 'btn y', type: 'button', onclick: async () => { const b = await canvasBlob(cv); if (!b) return toast(t('dlFail')); saveBlobFile(b, nm); } }, t('ksDownload')),
+        h('button', { class: 'btn w', type: 'button', onclick: async () => { const b = await canvasBlob(cv); if (!b) return toast(t('dlFail')); const f = new File([b], nm, { type: 'image/jpeg' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} } else saveBlobFile(b, nm); } }, t('ksShare'))),
+        ksLink(t('ksLinkExp'), tokExplorer(id)), ksLink(t('ksLinkSite'), kcShare(id)));
+    }).catch(() => box.append(h('p', { class: 'err-line' }, t('dlFail'))));
+  } else c.append(h('p', { class: 'sm' }, t('ksNoSale')));
+  // sell / replace / cancel
+  const form = h('div', { class: 'card' }, h('div', { class: 'lbl' }, t(sale ? 'ksReplaceH' : 'ksListH')));
+  const price = h('input', { class: 'inp mono', inputmode: 'decimal', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('ksPricePh') });
+  const dest = h('input', { class: 'inp mono', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('ksDestPh') });
+  if (sale && tok.Destination) dest.value = tok.Destination;
+  form.append(h('div', { class: 'sm' }, t('ksPriceLbl')), price, h('div', { class: 'sm' }, t('ksDestLbl')), dest, h('button', { class: 'btn y', type: 'button', onclick: () => {
+    errSet('ksErr'); const d = xahToDrops(price.value); if (d === null || d <= 0n) return errSet('ksErr', t('ksBadPrice'));
+    const dv = dest.value.trim(); if (dv && (!L.isAddress(dv) || dv === me)) return errSet('ksErr', t('ksBadDest'));
+    S.pending = { op: 'sell', tx: sellTx(me, id, d, dv), kid: id, net: S.net }; save(); enterSign();
+  } }, t(sale ? 'ksReplace' : 'ksList')));
+  c.append(form);
+  if (timed.length) renderLive(false);
+  if (sale) c.append(h('button', { class: 'btn o', type: 'button', onclick: () => { errSet('ksErr'); S.pending = { op: 'unsell', tx: unsellTx(me, id), kid: id, net: S.net }; save(); enterSign(); } }, t('ksCancel')));
+}
 
 $('qrPaste').onclick = async () => {
   errSet('openErr');
@@ -2206,6 +2294,7 @@ async function keysRender(list, d) {
     c.append(kidBox(id));
     if (!bx.length) c.append(h('p', { class: 'sm' }, t('kyNoBoxes')));
     for (const b of bx.sort((a, x) => a.nonce - x.nonce)) c.append(h('div', { class: 'hkbox' }, '#' + b.nonce + ' · ' + boxSum(b) + (b.status === 0 ? '' : ' · ' + t('stClaiming'))));
+    c.append(h('button', { class: 'btn ' + (sale ? 'y' : 'o'), type: 'button', onclick: () => enterKeySell(id) }, '🏷 ' + t(sale ? 'ksOpenOn' : 'ksOpen')));
     if (!mine && bx.some(inboxOpenable)) c.append(h('button', { class: 'btn y', type: 'button', onclick: () => { mbTab = 'recv'; mbRender(); window.scrollTo(0, 0); } }, '🎁 ' + t('kyOpenRecv')));
     const closed = bx.some(b => b.status === 0);
     const nClosed = bx.filter(b => b.status === 0).length;
