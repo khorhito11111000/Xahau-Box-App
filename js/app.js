@@ -2040,13 +2040,18 @@ const unsellTx = (acc, id) => Object.assign(base('URITokenCancelSellOffer', acc)
 const offerText = a => typeof a === 'string' ? dropsToXah(a) + ' XAH' : (a && a.value ? a.value + ' ' + (a.currency || '') : '?');
 async function drawKeyPic(id, cv) {
   const ctx = cv.getContext('2d'), bg = await loadImg('img/key.jpg?v=4'); cv.width = bg.width; cv.height = bg.height; ctx.drawImage(bg, 0, 0);
-  const qr = await loadImg(await L.qrDataURL(tokExplorer(id), { margin: 1, width: 600, errorCorrectionLevel: 'M' }));
-  // white rounded card bottom-right (covers the small «KEY TOKEN» card), «SCAN TO BUY» under the QR
-  const k = bg.width / 800, x = 492 * k, y = 476 * k, w = 296 * k, hh = 316 * k, q = 262 * k;
+  const qr = await loadImg(await L.qrDataURL(tokExplorer(id), { margin: 1, width: 600, errorCorrectionLevel: 'H' }));
+  const ico = await loadImg('img/icon-512.png?v=3').catch(() => null);
+  // white rounded card bottom-right, kept clear of the «u» in «Xahau»; «KEY TOKEN» above the QR, our logo in the QR center, «SCAN TO BUY» under the QR
+  const k = bg.width / 800, x = 506 * k, y = 466 * k, w = 288 * k, hh = 325 * k, q = 228 * k;
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(x, y, w, hh, 22 * k); ctx.fill();
-  ctx.imageSmoothingEnabled = false; ctx.drawImage(qr, x + (w - q) / 2, y + 12 * k, q, q);
+  ctx.fillStyle = '#101C4A'; ctx.font = 'bold ' + Math.round(24 * k) + 'px "DejaVu Sans",Arial,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText('KEY TOKEN', x + w / 2, y + 10 * k);
+  const qx = x + (w - q) / 2, qy = y + 42 * k;
+  ctx.imageSmoothingEnabled = false; ctx.drawImage(qr, qx, qy, q, q);
+  if (ico) { const s = Math.round(q * 0.22), ix = qx + (q - s) / 2, iy = qy + (q - s) / 2; ctx.fillStyle = '#fff'; ctx.fillRect(ix, iy, s, s); ctx.imageSmoothingEnabled = true; ctx.drawImage(ico, ix + 4 * k, iy + 4 * k, s - 8 * k, s - 8 * k); }
   ctx.fillStyle = '#101C4A'; ctx.font = 'bold ' + Math.round(27 * k) + 'px "DejaVu Sans",Arial,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.fillText('SCAN TO BUY', x + w / 2, y + 12 * k + q + 8 * k);
+  ctx.fillText('SCAN TO BUY', x + w / 2, qy + q + 6 * k);
 }
 let ksSeq = 0;
 function ksLink(label, url) {
