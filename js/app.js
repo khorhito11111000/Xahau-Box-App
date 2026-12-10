@@ -587,6 +587,7 @@ function applyLang() {
   if (!C.XAMAN_API_KEY) $('xamanNote').textContent = t('xamanOff');
   if ($('ledgerDot')) renderLive(false);
   renderAcct();
+  document.querySelectorAll('.remitwarn').forEach(remitWarnPaint);
 }
 function applyNet() { $('netBtn').textContent = NET().label + ' ⇄'; $('netBtn').classList.toggle('main', S.net === 'mainnet'); faucetUi(); }
 /* testnet only: the public Xahau testnet faucet sends 1000 test XAH to the signed-in address (no keys, nothing signed) */
@@ -2116,6 +2117,42 @@ $('qrPaste').onclick = async () => {
   if (!txt) { $('qrInput').focus(); return errSet('openErr', t('pasteManual')); }
   $('qrInput').value = txt.trim(); showBox();
 };
+/* Recipient wallet settings that make the network reject the box's incoming Remit (tecNO_PERMISSION):
+   lsfDisallowIncomingRemit = 0x80000000 (0x40000000 is lsfURITokenIssuer) and lsfRequireDestTag = 0x00020000.
+   The node also returns these as booleans in result.account_flags; the bitmask is only a fallback. */
+async function remitBlockFlags(a) {
+  const r = await rpc('account_info', { account: a, ledger_index: 'validated' });
+  if (!r.account_data) return null; // not activated or error: no warning
+  const af = r.account_flags;
+  if (af && typeof af.disallowIncomingRemit === 'boolean') return { remit: af.disallowIncomingRemit, dest: !!af.requireDestinationTag };
+  const f = BigInt(r.account_data.Flags || 0);
+  return { remit: (f & 0x80000000n) !== 0n, dest: (f & 0x00020000n) !== 0n };
+}
+const REMIT_SETTINGS_URL = 'https://xahauexplorer.com/services/account-settings';
+function remitWarnPaint(w) {
+  const f = w._flags; w.textContent = '';
+  if (!f || (!f.remit && !f.dest)) { w.classList.add('hide'); return; }
+  const key = f.remit && f.dest ? 'rwBoth' : f.remit ? 'rwRemit' : 'rwDest';
+  w.append(
+    h('p', null, '⚠️ ' + t(key)),
+    h('p', { class: 'sm' }, t('rwFix')),
+    h('div', { class: 'rwbtns' },
+      h('a', { class: 'btn o', href: REMIT_SETTINGS_URL, target: '_blank', rel: 'noopener' }, t('rwSettings')),
+      h('button', { class: 'btn o', type: 'button', onclick: () => remitWarnCheck(w) }, t('rwAgain'))));
+  w.classList.remove('hide');
+}
+async function remitWarnCheck(w) {
+  const a = w._addr; if (!a || !L.isAddress(a)) { w._flags = null; remitWarnPaint(w); return; }
+  let f = null; try { f = await remitBlockFlags(a); } catch {}
+  if (!w.isConnected || w._addr !== a) return;
+  w._flags = f; remitWarnPaint(w);
+}
+/* Hidden placeholder right above the open / get-box button; filled only if the signed-in wallet blocks Remit. */
+function remitWarn(addr) {
+  const w = h('div', { class: 'card warn remitwarn hide', role: 'alert' });
+  w._addr = addr || ''; remitWarnCheck(w);
+  return w;
+}
 async function showBox() {
   const fromDrop = dropShowNow; dropShowNow = false; // a billboard box was just handed out: show what is inside, no extra tap
   errSet('openErr'); const v = $('boxView'); v.textContent = '';
@@ -2188,11 +2225,13 @@ async function showBox() {
   const openBtn = h('button', { class: 'btn y', type: 'button', disabled: b.status !== 0 || namedLocked || null, onclick: () => { buildClaim(opener ? opener.value.trim() : curAddr, msg); if (fromDrop && current === 'sign') setTimeout(() => { const sb = $('signBody') && $('signBody').querySelector('button.btn.y'); if (sb) sb.click(); }, 0); } }, '🎁 ' + t('openNow'));
   // browser, no Xaman session: do not ask for an r-address and do not offer raw JSON
   if (!xme0 && !XAPP && b.status === 0) rest.append(xamanGuestOpen('open'));
-  else if (namedLocked) rest.append(h('div', { class: 'card' }, msg, openBtn));
+  else if (namedLocked) rest.append(h('div', { class: 'card' }, curAddr ? remitWarn(curAddr) : null, msg, openBtn));
   else {
     opener = h('input', { class: 'inp', id: 'openerAddr', placeholder: 'r...', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     opener.value = curAddr;
-    rest.append(h('div', { class: 'card' }, h('div', { class: 'lbl' }, t('youOpen')), opener, msg, openBtn));
+    const rw = curAddr ? remitWarn(curAddr) : null;
+    if (rw) opener.addEventListener('change', () => { rw._addr = opener.value.trim(); remitWarnCheck(rw); });
+    rest.append(h('div', { class: 'card' }, h('div', { class: 'lbl' }, t('youOpen')), opener, rw, msg, openBtn));
   }
 }
 function namedOpenLocked(q, me) { return !!(q && q.kind === 'named' && me !== q.a); }
@@ -3253,7 +3292,7 @@ async function enterDrop(net, id, note) {
     mountTurnstile(tsHost, net).then(w => { ts.token = w.token; ts.reset = w.reset; }).catch(() => { msg.textContent = tOr('dropE_bot_check_failed', t('dropE_other')); });
   }
   const go = h('button', { class: 'btn y', type: 'button', onclick: () => dropGetBox(net, id, who, msg, go, ts) }, '🎁 ' + t('dropGet'));
-  box.append(go, msg, h('p', { class: 'sm' }, t('dropOne')));
+  box.append(remitWarn(who), go, msg, h('p', { class: 'sm' }, t('dropOne')));
   return go;
 }
 async function dropGetBox(net, id, who, msg, btn, ts) {
