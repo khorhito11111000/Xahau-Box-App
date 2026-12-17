@@ -3099,7 +3099,7 @@ async function hkUi() {
   if (S.net === 'mainnet') w.append(h('p', { class: 'sm yel' }, t('hkMainWarn')));
   if (!S.account || S.account.via !== 'xaman') w.append(h('p', { class: 'sm' }, t('hkNeedXaman')));
   $('hkHashV').textContent = HK_HASH; $('hkRepo').href = C.HOOK_REPO;
-  const st = $('hkState'), go = $('hkGo'), my = ++hkSeq; st.className = 'sm'; st.textContent = t('hkChecking'); go.classList.remove('hide'); $('hkOut').textContent = ''; hkRmUi(false);
+  const st = $('hkState'), go = $('hkGo'), my = ++hkSeq; st.className = 'sm'; st.textContent = t('hkChecking'); go.classList.remove('hide'); $('hkOut').textContent = ''; hkRmUi(false); hkNsUi(false);
   try {
     const ok = await hkDefExists(HK_HASH); if (my !== hkSeq) return;
     if (!ok) { st.className = 'err-line'; st.textContent = t('hkNoDef'); go.classList.add('hide'); return; }
@@ -3108,6 +3108,7 @@ async function hkUi() {
         if (S.account.via === 'xaman') { hkRmUi(true); const a = S.account.address; hkActiveBoxes(a).then(n => { if (my === hkSeq && S.account && S.account.address === a) hkRmActiveUi(n); }); }
         return; } }
     st.textContent = '✓ ' + t('hkDefOk');
+    if (S.account && S.account.via === 'xaman') { const a = S.account.address; hkNsCheck(a).then(show => { if (my === hkSeq && S.account && S.account.address === a) hkNsUi(show); }); }
   } catch (x) { if (my === hkSeq) { st.className = 'err-line'; st.textContent = t('hkCheckFail') + ' ' + (x.message || x); } }
 }
 $('hkCopy').onclick = () => copy(HK_HASH);
@@ -3190,6 +3191,73 @@ $('hkDel').onclick = async () => {
         exTx(id));
       box.scrollIntoView({ block: 'start', behavior: 'smooth' });
     } else box.append(h('p', { class: res ? 'err-line' : 'sub yel' }, res ? t('hkRmFail') + ' ' + res : t('hkPendingTx')));
+  } catch (x) { if (x && x.xaman) xamanErrShow('hkErr', x); else errSet('hkErr', x && x.message || String(x)); }
+  finally { btn.disabled = false; }
+};
+/* ---------- TEMP 2026-12-17: clear old Xahau Box namespace records after the Xahau Box hook was removed ----------
+   SetHook "namespace delete" (xahaud SetHook.cpp, hsoNSDELETE): an entry with ONLY sfHookNamespace + sfFlags, Flags == hsfNSDELETE (2),
+   no HookHash and no CreateCode. The entry leaves the hook slot it sits in unchanged (old hook kept, empty slot stays empty), and the
+   named namespace's state entries are deleted. It is put into the first slot WITHOUT a hook, and every other slot is { Hook: {} } (no-op),
+   so no installed hook (e.g. the Odin's Eyes raven hook) is touched. Only offered while the Xahau Box hook is NOT installed. */
+function hkHooksArr(objs) { const ho = (objs || []).find(o => o.LedgerEntryType === 'Hook'); return ho && Array.isArray(ho.Hooks) ? ho.Hooks : []; }
+function hkNsTx(who, objs, netId) {
+  const hooks = hkHooksArr(objs);
+  let idx = hooks.findIndex(x => !x || !x.Hook || !x.Hook.HookHash);
+  let len = hooks.length;
+  if (idx < 0) { if (hooks.length < 10) { idx = hooks.length; len = hooks.length + 1; } else idx = 0; } // all 10 slots full: NSDELETE still keeps the slot's hook
+  const Hooks = []; for (let i = 0; i < Math.max(len, idx + 1); i++) Hooks.push({ Hook: {} });
+  Hooks[idx] = { Hook: { HookNamespace: C.HOOK_NAMESPACE, Flags: 2 } };
+  return srcTag({ TransactionType: 'SetHook', Account: who || S.account.address, NetworkID: netId || NET().networkId, Hooks });
+}
+async function hkNsHooks(a) { // throws if the hooks cannot be read (no blind decision)
+  const r = await rpc('account_objects', { account: a, type: 'hook', ledger_index: 'validated' });
+  if (r.error === 'entryNotFound') return [];
+  if (r.error) throw new Error(r.error_message || r.error);
+  return r.account_objects || [];
+}
+async function hkNsCount(a) { // entries in the Xahau Box namespace; throws if it cannot be read
+  let n = 0, marker;
+  for (let i = 0; i < 20; i++) {
+    const r = await rpc('account_namespace', Object.assign({ account: a, namespace_id: C.HOOK_NAMESPACE, ledger_index: 'validated' }, marker ? { marker } : {}));
+    if (r.error === 'entryNotFound') return n;
+    if (r.error) throw new Error(r.error_message || r.error);
+    n += (r.namespace_entries || []).length; marker = r.marker; if (!marker) break;
+  }
+  return n;
+}
+async function hkNsCheck(a) { // show only if no Xahau Box hook is installed AND the namespace still has records
+  try { const objs = await hkNsHooks(a); if (hasHook(objs)) return false; return (await hkNsCount(a)) > 0; } catch { return false; }
+}
+function hkNsUi(on) { $('hkNsDel').classList.toggle('hide', !on); $('hkNsWarn').classList.toggle('hide', !on); }
+$('hkNsDel').onclick = async () => {
+  errSet('hkErr'); const out = $('hkOut'); out.textContent = '';
+  if (!S.account || S.account.via !== 'xaman' || !xstate) { $('acc-hook').open = true; return signIn('settings'); }
+  const btn = $('hkNsDel'); btn.disabled = true;
+  try {
+    const who = S.account.address;
+    let objs, n;
+    try { objs = await hkNsHooks(who); n = await hkNsCount(who); } catch (x) { return errSet('hkErr', t('hkCheckFail') + ' ' + (x.message || x)); }
+    if (hasHook(objs)) { out.append(h('p', { class: 'sub' }, t('hkNsInstalled'))); hkNsUi(false); return; }
+    if (!n) { out.append(h('p', { class: 'sub' }, t('hkNsEmpty'))); hkNsUi(false); return; }
+    const tx = hkNsTx(who, objs);
+    out.append(h('div', { class: 'card warn' }, h('p', null, t('hkNsWarn'))));
+    out.append(h('div', { class: 'card' + (S.net === 'mainnet' ? ' warn' : '') }, row(t('hkAcct'), short(who), 'mono'), row(t('hkNet'), NET().label + ' · ' + tx.NetworkID), row(t('hkNsEntries'), String(n))), h('p', { class: 'sm' }, t('hkFeeNote')));
+    const box = h('div'); out.append(box);
+    const id = await xamanSign(tx, box);
+    box.textContent = ''; box.append(h('p', { class: 'sub' }, t('hkSent')), h('p', { class: 'mono sm' }, id), exTx(id));
+    const r = await waitTx(id);
+    let res = r && r.meta ? r.meta.TransactionResult : null;
+    let left = null; try { left = await hkNsCount(who); } catch {}
+    if (!res && left === 0) res = 'tesSUCCESS';
+    if (res === 'tesSUCCESS' && left === 0) {
+      hkNsUi(false); box.textContent = '';
+      box.append(h('h2', { class: 'hkdone' }, t('hkNsDone') + ' ', h('span', { class: 'okchk', 'aria-hidden': 'true' }, '✓')),
+        h('div', { class: 'card' }, row(t('hkAcct'), short(who), 'mono'), row(t('hkNet'), 'Xahau ' + NET().label), row(t('txHash'), id, 'mono'), row('Result', res, 'ok')),
+        exTx(id));
+      box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } else if (res === 'tesSUCCESS' || res === 'tesPARTIAL') {
+      box.append(h('p', { class: 'sub yel' }, t('hkNsEntries') + ': ' + (left === null ? '?' : left)));
+    } else box.append(h('p', { class: res ? 'err-line' : 'sub yel' }, res ? t('hkNsFail') + ' ' + res : t('hkPendingTx')));
   } catch (x) { if (x && x.xaman) xamanErrShow('hkErr', x); else errSet('hkErr', x && x.message || String(x)); }
   finally { btn.disabled = false; }
 };
@@ -3509,5 +3577,5 @@ if (dlBoot != null) enterDlPic(dlBoot);
 else { acctSwap(); initXaman(); mwCarriedErr(); renderAcct(); handleHash(); resumePack(); resumeClaim(); resumeMint(); resumeRemit(); resumeOpen(); setTimeout(stepPoll, 1500); }
 egify(document.body);
 // test hook for automated checks (read-only helpers, no secrets)
-window.__box = { hkFreeSlot, hkSlot, hkRmTx, hkTx, sha512Half, packTx, claimKeyTx, claimTokTx, openTx, auditTx, remitTx, parseQr, makeQr, mintTx, srcTag, SRC_TAG, gc: { encrypt: gcEncrypt, decrypt: gcDecrypt, genPw: gcGenPw, max: GC.MAX, iter: GC.ITER } };
+window.__box = { hkNsTx, hkNsCheck, hkFreeSlot, hkSlot, hkRmTx, hkTx, sha512Half, packTx, claimKeyTx, claimTokTx, openTx, auditTx, remitTx, parseQr, makeQr, mintTx, srcTag, SRC_TAG, gc: { encrypt: gcEncrypt, decrypt: gcDecrypt, genPw: gcGenPw, max: GC.MAX, iter: GC.ITER } };
 })();
