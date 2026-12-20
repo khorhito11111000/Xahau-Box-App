@@ -3,7 +3,7 @@
  * - Ledger, Xaman and any other cross-origin request is never touched (network only, never cached).
  * - URL fragments (#tgs1:... box keys) are never sent to a service worker and nothing here stores them. */
 'use strict';
-const V = new URL(self.location).searchParams.get('v') || '0';
+const V = new URL(self.location).searchParams.get('v') || '20261220a';
 const CACHE = 'xbox-' + V;
 const Q = '?v=' + V;
 const ASSETS = ['./', 'css/app.css' + Q, 'js/theme.js' + Q, 'js/config.js' + Q, 'vendor/boxlib.js' + Q, 'vendor/xumm-oauth2-pkce-2.8.7.min.js' + Q,

@@ -5,7 +5,7 @@ window.BOX_CONFIG = {
   XAMAN_API_KEY: '782fc8c3-44dc-495e-8cf7-637b277aef46',
   // Evergram home: users pick whom to message there themselves.
   EVERGRAM_URL: 'https://evergram.app',
-  DEFAULT_NETWORK: 'testnet',
+  DEFAULT_NETWORK: 'mainnet',
   // Billboard giveaways: the public giveaway service per network (a billboard QR opens #drop/<network>/<id>).
   // No entry for a network = billboard links for it are refused.
   GIVEAWAY_API: {
